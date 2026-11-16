@@ -609,7 +609,7 @@ namespace OuroborosModules::Modules::Pulsar {
 
         uint32_t pulsarIndex = MaxPulsars;
         for (uint32_t i = 0; i < SlotBankCount; i++) {
-            auto idx = __builtin_ffs (~pulsars.slotUsed [i] & 0x00FF);
+            auto idx = __builtin_ffs (~pulsars.slotUsed [i] & 0x0000FFFF);
             if (idx > 0) {
                 pulsarIndex = i * SlotBankSize + (idx - 1);
                 break;
