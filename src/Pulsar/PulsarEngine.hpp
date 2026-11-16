@@ -35,6 +35,11 @@ namespace OuroborosModules::Modules::Pulsar {
     static constexpr uint8_t DefaultOversampleRate = 4;
     static constexpr uint8_t MaxOversample = 16;
 
+    static constexpr uint32_t SIMDBankSize = 4;
+    static constexpr uint32_t SIMDBankCount = static_cast<uint32_t> (static_cast<float> (Constants::MaxPolyphony) / SIMDBankSize + .5f);
+    using VectorF = rack::simd::Vector<float, SIMDBankSize>;
+    using VectorI = rack::simd::Vector<int32_t, SIMDBankSize>;
+
     /*
      * Wavetables
      */
@@ -248,11 +253,6 @@ namespace OuroborosModules::Modules::Pulsar {
      * Engine
      */
     struct PulsarEngine {
-        using VectorT = rack::simd::float_4;
-
-        static constexpr uint32_t SIMDBankSize = VectorT::size;
-        static constexpr uint32_t SIMDBankCount = static_cast<uint32_t> (static_cast<float> (Constants::MaxPolyphony) / SIMDBankSize + .5f);
-
         struct PulsarFrameArgs {
             // All
             float osSampleRate = 0.f;
@@ -261,8 +261,8 @@ namespace OuroborosModules::Modules::Pulsar {
             PulsarDataStore* pulsars = nullptr;
             PulsarWavetables* wavetables = nullptr;
 
-            VectorT mainSignal [MaxOversample] = { };
-            VectorT restSignal [MaxOversample] = { };
+            VectorF mainSignal [MaxOversample] = { };
+            VectorF restSignal [MaxOversample] = { };
 
             // Per-quad
             uint32_t baseIndex = 0;
@@ -270,15 +270,15 @@ namespace OuroborosModules::Modules::Pulsar {
         };
 
         struct PulsarOutput {
-            VectorT mainSignal [MaxOversample] = { };
-            VectorT restSignal [MaxOversample] = { };
+            VectorF mainSignal [MaxOversample] = { };
+            VectorF restSignal [MaxOversample] = { };
         };
 
         struct OutputData {
             bool outputActive = false;
 
-            DSP::DCBlocker<VectorT> dcBlocker [SIMDBankCount] = { };
-            DSP::OptimizedHalfBandDecimator<VectorT> decimator [SIMDBankCount] = { };
+            DSP::DCBlocker<VectorF> dcBlocker [SIMDBankCount] = { };
+            DSP::OptimizedHalfBandDecimator<VectorF> decimator [SIMDBankCount] = { };
         };
 
       private:
@@ -302,14 +302,14 @@ namespace OuroborosModules::Modules::Pulsar {
         OutputData outputMain = { };
         OutputData outputRest = { };
 
-        VectorT lastSyncValues [SIMDBankCount] = { };
+        VectorF lastSyncValues [SIMDBankCount] = { };
         float emissionPhase [Constants::MaxPolyphony] = { };
 
         std::shared_ptr<PulsarWavetables> wavetables = nullptr;
         NoiseBuffer noiseBuffer;
 
         uint8_t oversampleFactor = 1;
-        DSP::OptimizedHalfBandInterpolator<VectorT> syncUpsampler [SIMDBankCount];
+        DSP::OptimizedHalfBandInterpolator<VectorF> syncUpsampler [SIMDBankCount];
 
       public:
         PulsarEngine ();
@@ -327,7 +327,7 @@ namespace OuroborosModules::Modules::Pulsar {
         void setTriggeredMode (bool enable);
 
         float getEmissionFrequency (uint32_t channel) { return emissionFrequency [channel]; }
-        void setEmissionFrequency (uint32_t firstChannel, VectorT freq) { freq.store (emissionFrequency + firstChannel); }
+        void setEmissionFrequency (uint32_t firstChannel, VectorF freq) { freq.store (emissionFrequency + firstChannel); }
         void setEmissionFrequency (uint32_t channel, float freq) { emissionFrequency [channel] = freq; }
 
         const PulsarParameters& getParams (uint32_t channel) const { return parameters [channel]; }
@@ -337,7 +337,7 @@ namespace OuroborosModules::Modules::Pulsar {
         void setMaskingModeBurst () { maskingData.setBurstMode (); }
         void setMaskingModeStochastic () { maskingData.setStochasticMode (); }
         void setMaskingBurst (uint32_t firstChannel, rack::simd::int32_4 burstCount, rack::simd::int32_4 restCount);
-        void setMaskingStochastic (uint32_t firstChannel, VectorT restProbability, VectorT noneProbability);
+        void setMaskingStochastic (uint32_t firstChannel, VectorF restProbability, VectorF noneProbability);
 
         uint32_t getChannelCount () const { return channelCount; }
         void setChannelCount (uint32_t count);
@@ -346,7 +346,7 @@ namespace OuroborosModules::Modules::Pulsar {
         void emitPulsar (PulsarProcessArgs& args, uint32_t channel, bool isRest, int curSample);
 
         inline void processPulsarQuad (PulsarFrameArgs& args);
-        VectorT processSampleBlock (VectorT* buffer, uint32_t simdBank, bool isRest);
+        VectorF processSampleBlock (VectorF* buffer, uint32_t simdBank, bool isRest);
         void processPulsars (PulsarProcessArgs& args, PulsarOutput& pulsarOut, uint32_t channel, uint32_t bankIdx);
         void processPulsars (PulsarProcessArgs& args);
         void processEmission (PulsarProcessArgs& args);

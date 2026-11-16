@@ -34,8 +34,8 @@ namespace OuroborosModules::Modules::Pulsar {
         return static_cast<uint32_t> (std::round (v));
     }
 
-    rack::simd::int32_4 burstToInt (rack::simd::float_4 v) {
-        return static_cast<rack::simd::int32_4> (rack::simd::round (v));
+    VectorI burstToInt (rack::simd::float_4 v) {
+        return static_cast<VectorI> (rack::simd::round (v));
     }
 
     struct BurstCountQuantity : rack::engine::ParamQuantity {
@@ -546,10 +546,10 @@ namespace OuroborosModules::Modules::Pulsar {
         setOutputChannels (OUTPUT_REST, channelCount);
         engine.setChannelCount (channelCount);
 
-        for (uint32_t channel = 0; channel < channelCount; channel += PulsarEngine::SIMDBankSize) {
+        for (uint32_t channel = 0; channel < channelCount; channel += SIMDBankSize) {
             // Masking mode
-            auto burstCount = burstCountKnob.process (getInputPolySimd<float_4> (INPUT_BURSTCOUNT_CV, channel));
-            auto restCount = restCountKnob.process (getInputPolySimd<float_4> (INPUT_RESTCOUNT_CV, channel));
+            auto burstCount = burstCountKnob.process (getInputPolySimd<VectorF> (INPUT_BURSTCOUNT_CV, channel));
+            auto restCount = restCountKnob.process (getInputPolySimd<VectorF> (INPUT_RESTCOUNT_CV, channel));
             switch (maskingMode) {
                 case PulsarMaskingMode::Burst:
                     engine.setMaskingBurst (channel, burstToInt (burstCount * 6) + 1, burstToInt (restCount * 7));
@@ -563,27 +563,27 @@ namespace OuroborosModules::Modules::Pulsar {
             }
 
             // Calculate the frequencies
-            auto vOct = getParam (PARAM_FREQUENCY) + fpClean (getInputPolySimd<float_4> (INPUT_VOCT, channel));
-            auto mainFreq = rack::simd::fmin (voctToFrequency (vOct, float_4 (centerMainFreq)), maxFreq);
+            auto vOct = getParam (PARAM_FREQUENCY) + fpClean (getInputPolySimd<VectorF> (INPUT_VOCT, channel));
+            auto mainFreq = rack::simd::fmin (voctToFrequency (vOct, VectorF (centerMainFreq)), maxFreq);
 
             // Emission parameters
             engine.setEmissionFrequency (channel, mainFreq);
 
             // Pulsar parameters
-            auto formantVOct = formantKnob.process (getInputPolySimd<float_4> (INPUT_FORMANT_CV, channel));
+            auto formantVOct = formantKnob.process (getInputPolySimd<VectorF> (INPUT_FORMANT_CV, channel));
             auto formantCenterFreq = formantMode != PulsarFormantMode::Coupled ? centerFormantFreq : mainFreq;
             auto formantFreq = rack::simd::fmin (voctToFrequency (formantVOct, formantCenterFreq), maxFreq);
 
             PulsarParametersUpdate pulsarParams { };
             pulsarParams.frequency = formantFreq;
-            pulsarParams.cluster = clusterKnob.process (getInputPolySimd<float_4> (INPUT_CLUSTER_CV, channel));
+            pulsarParams.cluster = clusterKnob.process (getInputPolySimd<VectorF> (INPUT_CLUSTER_CV, channel));
 
-            pulsarParams.shapeIndex = waveIndexKnob.process (getInputPolySimd<float_4> (INPUT_WAVEINDEX_CV, channel));
-            pulsarParams.shaperAmount = rack::simd::pow (waveshaperKnob.process (getInputPolySimd<float_4> (INPUT_WAVESHAPER_CV, channel)), 2);
+            pulsarParams.shapeIndex = waveIndexKnob.process (getInputPolySimd<VectorF> (INPUT_WAVEINDEX_CV, channel));
+            pulsarParams.shaperAmount = rack::simd::pow (waveshaperKnob.process (getInputPolySimd<VectorF> (INPUT_WAVESHAPER_CV, channel)), 2);
 
-            pulsarParams.windowIndex = windowIndexKnob.process (getInputPolySimd<float_4> (INPUT_WINDOWINDEX_CV, channel));
-            pulsarParams.windowSkew = windowSkewKnob.process (getInputPolySimd<float_4> (INPUT_WINDOWSKEW_CV, channel));
-            pulsarParams.windowAmount = windowAmountKnob.process (getInputPolySimd<float_4> (INPUT_WINDOWAMOUNT_CV, channel));
+            pulsarParams.windowIndex = windowIndexKnob.process (getInputPolySimd<VectorF> (INPUT_WINDOWINDEX_CV, channel));
+            pulsarParams.windowSkew = windowSkewKnob.process (getInputPolySimd<VectorF> (INPUT_WINDOWSKEW_CV, channel));
+            pulsarParams.windowAmount = windowAmountKnob.process (getInputPolySimd<VectorF> (INPUT_WINDOWAMOUNT_CV, channel));
 
             engine.setParams (channel, pulsarParams);
         }

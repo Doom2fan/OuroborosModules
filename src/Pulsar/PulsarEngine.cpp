@@ -191,7 +191,7 @@ namespace OuroborosModules::Modules::Pulsar {
         std::fill_n (stochasticData.skipProbability, Constants::MaxPolyphony, 0u);
     }
 
-    inline void PulsarMaskingData::setBurst (uint32_t firstChannel, int32_4 burstCount, int32_4 restCount) {
+    inline void PulsarMaskingData::setBurst (uint32_t firstChannel, VectorI burstCount, VectorI restCount) {
         burstCount.store (burstData.burstCount + firstChannel);
         restCount.store (burstData.restCount + firstChannel);
     }
@@ -582,11 +582,11 @@ namespace OuroborosModules::Modules::Pulsar {
         }
     }
 
-    void PulsarEngine::setMaskingBurst (uint32_t firstChannel, rack::simd::int32_4 burstCount, rack::simd::int32_4 restCount) {
+    void PulsarEngine::setMaskingBurst (uint32_t firstChannel, VectorI burstCount, VectorI restCount) {
         maskingData.setBurst (firstChannel, burstCount, restCount);
     }
 
-    void PulsarEngine::setMaskingStochastic (uint32_t firstChannel, VectorT restProbability, VectorT noneProbability) {
+    void PulsarEngine::setMaskingStochastic (uint32_t firstChannel, VectorF restProbability, VectorF noneProbability) {
         maskingData.setStochastic (firstChannel, restProbability, noneProbability);
     }
 
@@ -646,23 +646,23 @@ namespace OuroborosModules::Modules::Pulsar {
 
         if (!overlapMode) {
             auto baseEdgeFreq = 1.f / std::fmax (args.edgeFactor, args.sampleTime);
-            auto restMask = isRest ? VectorT::mask () : VectorT::zero ();
+            auto restMask = isRest ? VectorF::mask () : VectorF::zero ();
 
             for (uint32_t baseIndex = 0; baseIndex < MaxPulsars; baseIndex += SIMDBankSize) {
-                auto slot = baseIndex + VectorT (0, 1, 2, 3);
+                auto slot = baseIndex + VectorF (0, 1, 2, 3);
 
                 // Get parameters
-                auto pulsarRest = VectorT::load (pulsars.isRest + baseIndex) >= .5f;
-                auto edgeFrequency = VectorT::load (pulsars.edgeFrequency + baseIndex);
-                auto edgePhase = VectorT::load (pulsars.edgePhase + baseIndex);
-                auto pulsarFreq = VectorT::load (pulsars.frequency + baseIndex);
+                auto pulsarRest = VectorF::load (pulsars.isRest + baseIndex) >= .5f;
+                auto edgeFrequency = VectorF::load (pulsars.edgeFrequency + baseIndex);
+                auto edgePhase = VectorF::load (pulsars.edgePhase + baseIndex);
+                auto pulsarFreq = VectorF::load (pulsars.frequency + baseIndex);
 
                 // Calculate slot mask
                 auto slotMask = (slot != pulsarIndex) & (pulsarRest ^ ~restMask) & (edgeFrequency <= 0.f);
 
                 // Calculate and set edge frequency and phase
                 auto pulsarDelta = pulsarFreq * args.sampleTime;
-                auto pulsarPhase = rack::simd::clamp (VectorT::load (pulsars.pulsarPhase + baseIndex), 0, 1);
+                auto pulsarPhase = rack::simd::clamp (VectorF::load (pulsars.pulsarPhase + baseIndex), 0, 1);
                 auto phaseFrequency = rack::simd::fmax (pulsarDelta / pulsarPhase, pulsarDelta) * args.sampleRate;
 
                 auto newEdgeFreq = rack::simd::fmax (baseEdgeFreq, phaseFrequency);
@@ -680,8 +680,6 @@ namespace OuroborosModules::Modules::Pulsar {
 
     [[gnu::hot]]
     void PulsarEngine::processPulsarQuad (PulsarFrameArgs& args) {
-        using rack::simd::int32_4;
-
         auto osFactor = oversampleFactor;
 
         auto slotMask = args.slotMask;
@@ -692,26 +690,26 @@ namespace OuroborosModules::Modules::Pulsar {
 
         float noiseArr [SIMDBankSize];
         noiseBuffer.readCount (noiseArr, SIMDBankSize);
-        auto noiseVec = VectorT::load (noiseArr);
+        auto noiseVec = VectorF::load (noiseArr);
 
         // Parameters
-        auto freq = VectorT::load (pulsars.frequency + baseIndex);
-        auto cluster = VectorT::load (pulsars.cluster + baseIndex);
-        auto windowAmount = VectorT::load (pulsars.windowAmount + baseIndex);
-        auto restMask = VectorT::load (pulsars.isRest + baseIndex) >= .5f;
+        auto freq = VectorF::load (pulsars.frequency + baseIndex);
+        auto cluster = VectorF::load (pulsars.cluster + baseIndex);
+        auto windowAmount = VectorF::load (pulsars.windowAmount + baseIndex);
+        auto restMask = VectorF::load (pulsars.isRest + baseIndex) >= .5f;
 
-        auto waveIndexFrac = VectorT::load (pulsars.waveIndexFrac + baseIndex);
-        auto windowIndexFrac = VectorT::load (pulsars.windowIndexFrac + baseIndex);
+        auto waveIndexFrac = VectorF::load (pulsars.waveIndexFrac + baseIndex);
+        auto windowIndexFrac = VectorF::load (pulsars.windowIndexFrac + baseIndex);
 
-        auto noiseMask = (VectorT) (int32_4::load ((int32_t*) (pulsars.waveIndex + baseIndex)) + 1) >= WavesCount - 1;
+        auto noiseMask = (VectorF) (VectorI::load ((int32_t*) (pulsars.waveIndex + baseIndex)) + 1) >= WavesCount - 1;
 
         // State
-        auto usedMask = rack::simd::movemaskInverse<VectorT> (slotMask);
-        auto pulsarPhase = VectorT::load (pulsars.pulsarPhase + baseIndex);
-        auto edgePhase = VectorT::load (pulsars.edgePhase + baseIndex);
+        auto usedMask = rack::simd::movemaskInverse<VectorF> (slotMask);
+        auto pulsarPhase = VectorF::load (pulsars.pulsarPhase + baseIndex);
+        auto edgePhase = VectorF::load (pulsars.edgePhase + baseIndex);
 
         auto pulsarPhaseIncrement = (freq * args.osSampleTime) & usedMask;
-        auto edgePhaseIncrement = (VectorT::load (pulsars.edgeFrequency + baseIndex) * args.osSampleTime) & usedMask;
+        auto edgePhaseIncrement = (VectorF::load (pulsars.edgeFrequency + baseIndex) * args.osSampleTime) & usedMask;
 
         DSP::WavetableSampler wave0Sampler [SIMDBankSize];
         DSP::WavetableSampler wave1Sampler [SIMDBankSize];
@@ -738,7 +736,7 @@ namespace OuroborosModules::Modules::Pulsar {
             wavePhase -= rack::simd::floor (wavePhase);
 
             int32_t waveIndices [SIMDBankSize], windowIndices [SIMDBankSize];
-            VectorT waveFrac, windowFrac;
+            VectorF waveFrac, windowFrac;
             calcSampleIndex (wavePhase, waveIndices, waveFrac);
             calcSampleIndex (windowPhase, windowIndices, windowFrac);
 
@@ -755,8 +753,8 @@ namespace OuroborosModules::Modules::Pulsar {
             }
 
             auto signal = Math::lerp (
-                Math::lerp (VectorT::load (sample0ArrA), VectorT::load (sample0ArrB), waveFrac),
-                Math::lerp (VectorT::load (sample1ArrA), VectorT::load (sample1ArrB), waveFrac) + (noiseVec & noiseMask),
+                Math::lerp (VectorF::load (sample0ArrA), VectorF::load (sample0ArrB), waveFrac),
+                Math::lerp (VectorF::load (sample1ArrA), VectorF::load (sample1ArrB), waveFrac) + (noiseVec & noiseMask),
                 waveIndexFrac);
 
             for (uint32_t slot = 0; slot < SIMDBankSize; slot++) {
@@ -768,12 +766,12 @@ namespace OuroborosModules::Modules::Pulsar {
             }
 
             auto windowSignal = Math::lerp (
-                Math::lerp (VectorT::load (sample0ArrA), VectorT::load (sample0ArrB), windowFrac),
-                Math::lerp (VectorT::load (sample1ArrA), VectorT::load (sample1ArrB), windowFrac),
+                Math::lerp (VectorF::load (sample0ArrA), VectorF::load (sample0ArrB), windowFrac),
+                Math::lerp (VectorF::load (sample1ArrA), VectorF::load (sample1ArrB), windowFrac),
                 windowIndexFrac);
 
             // Apply windowing
-            signal *= Math::lerp (VectorT (1.f), windowSignal, windowAmount);
+            signal *= Math::lerp (VectorF (1.f), windowSignal, windowAmount);
             signal *= 1.f - rack::simd::clamp (edgePhase, 0, 1);
 
             // Accumulate the signal
@@ -835,7 +833,7 @@ namespace OuroborosModules::Modules::Pulsar {
         }
     }
 
-    PulsarEngine::VectorT PulsarEngine::processSampleBlock (VectorT* buffer, uint32_t simdBank, bool isRest) {
+    VectorF PulsarEngine::processSampleBlock (VectorF* buffer, uint32_t simdBank, bool isRest) {
         auto& output = !isRest ? outputMain : outputRest;
         auto& dcBlocker = output.dcBlocker [simdBank];
         auto dcBlockerOn = this->dcBlockerOn;
@@ -871,19 +869,19 @@ namespace OuroborosModules::Modules::Pulsar {
 
     [[gnu::hot]]
     void PulsarEngine::processEmission (PulsarProcessArgs& args) {
-        auto triggeredModeMask = !triggeredMode ? VectorT::mask () : VectorT::zero ();
+        auto triggeredModeMask = !triggeredMode ? VectorF::mask () : VectorF::zero ();
         auto osSampleTime = 1.f / (args.sampleRate * oversampleFactor);
-        VectorT syncBuffer [MaxOversample];
+        VectorF syncBuffer [MaxOversample];
 
         for (uint32_t bank = 0, baseChannel = 0; baseChannel < channelCount; bank++, baseChannel += SIMDBankSize) {
             if (args.syncEnabled)
-                syncUpsampler [bank].process (syncBuffer, VectorT::load (args.syncVoltages + baseChannel));
+                syncUpsampler [bank].process (syncBuffer, VectorF::load (args.syncVoltages + baseChannel));
 
             for (int sampleIdx = 0; sampleIdx < oversampleFactor; sampleIdx++) {
-                auto emitMask = VectorT::zero ();
+                auto emitMask = VectorF::zero ();
 
-                auto deltaPhase = VectorT::load (emissionFrequency + baseChannel) * osSampleTime;
-                auto phase = VectorT::load (emissionPhase + baseChannel);
+                auto deltaPhase = VectorF::load (emissionFrequency + baseChannel) * osSampleTime;
+                auto phase = VectorF::load (emissionPhase + baseChannel);
 
                 phase += deltaPhase & triggeredModeMask;
                 emitMask |= (phase >= 1.f) & triggeredModeMask;
