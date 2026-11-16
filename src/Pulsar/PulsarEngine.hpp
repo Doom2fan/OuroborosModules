@@ -343,7 +343,7 @@ namespace OuroborosModules::Modules::Pulsar {
         void setChannelCount (uint32_t count);
         void setActiveOutputs (bool main, bool rest);
 
-        void emitPulsar (PulsarProcessArgs& args, uint32_t channel, bool isRest, int curSample);
+        void emitPulsar (PulsarProcessArgs& args, uint32_t channel, bool isRest, float sampleOffset);
 
         inline void processPulsarQuad (PulsarFrameArgs& args);
         VectorF processSampleBlock (VectorF* buffer, uint32_t simdBank, bool isRest);

@@ -187,8 +187,8 @@ namespace OuroborosModules::Modules::Pulsar {
         mode = PulsarMaskingMode::Stochastic;
 
         // Parameters
-        std::fill_n (stochasticData.restProbability, Constants::MaxPolyphony, 0u);
-        std::fill_n (stochasticData.skipProbability, Constants::MaxPolyphony, 0u);
+        std::fill_n (stochasticData.restProbability, Constants::MaxPolyphony, 0.f);
+        std::fill_n (stochasticData.skipProbability, Constants::MaxPolyphony, 0.f);
     }
 
     inline void PulsarMaskingData::setBurst (uint32_t firstChannel, VectorI burstCount, VectorI restCount) {
@@ -600,7 +600,7 @@ namespace OuroborosModules::Modules::Pulsar {
     }
 
     [[gnu::hot]]
-    void PulsarEngine::emitPulsar (PulsarProcessArgs& args, uint32_t channel, bool isRest, int curSample) {
+    void PulsarEngine::emitPulsar (PulsarProcessArgs& args, uint32_t channel, bool isRest, float sampleOffset) {
         // Don't emit pulsars if the respective outputs aren't active
         if ((!isRest && !outputMain.outputActive) || (isRest && !outputRest.outputActive))
             return;
@@ -626,7 +626,6 @@ namespace OuroborosModules::Modules::Pulsar {
         auto emissionFrequency = this->emissionFrequency [channel];
         auto emissionFrequencyInv = 1.f / emissionFrequency;
 
-        auto sampleOffset = static_cast<float> (curSample) / oversampleFactor;
         auto deltaPhase = params.frequency / args.sampleRate;
         auto basePhase = -sampleOffset * deltaPhase + emissionPhase * params.frequency * emissionFrequencyInv;
 
@@ -870,47 +869,43 @@ namespace OuroborosModules::Modules::Pulsar {
     [[gnu::hot]]
     void PulsarEngine::processEmission (PulsarProcessArgs& args) {
         auto triggeredModeMask = !triggeredMode ? VectorF::mask () : VectorF::zero ();
-        auto osSampleTime = 1.f / (args.sampleRate * oversampleFactor);
-        VectorF syncBuffer [MaxOversample];
 
         for (uint32_t bank = 0, baseChannel = 0; baseChannel < channelCount; bank++, baseChannel += SIMDBankSize) {
-            if (args.syncEnabled)
-                syncUpsampler [bank].process (syncBuffer, VectorF::load (args.syncVoltages + baseChannel));
+            auto emitMask = VectorF::zero ();
 
-            for (int sampleIdx = 0; sampleIdx < oversampleFactor; sampleIdx++) {
-                auto emitMask = VectorF::zero ();
+            auto deltaPhase = VectorF::load (emissionFrequency + baseChannel) * args.sampleTime;
+            auto phase = VectorF::load (emissionPhase + baseChannel);
 
-                auto deltaPhase = VectorF::load (emissionFrequency + baseChannel) * osSampleTime;
-                auto phase = VectorF::load (emissionPhase + baseChannel);
+            auto prevPhase = phase;
+            phase += deltaPhase & triggeredModeMask;
+            emitMask |= (phase >= 1.f) & triggeredModeMask;
 
-                phase += deltaPhase & triggeredModeMask;
-                emitMask |= (phase >= 1.f) & triggeredModeMask;
+            if (args.syncEnabled) {
+                auto syncValue = VectorF::load (args.syncVoltages + baseChannel);
+                auto deltaSync = syncValue - lastSyncValues [bank];
+                auto syncCrossing = -lastSyncValues [bank] / deltaSync;
+                lastSyncValues [bank] = syncValue;
 
-                if (args.syncEnabled) {
-                    auto syncValue = syncBuffer [sampleIdx];
-                    auto deltaSync = syncValue - lastSyncValues [bank];
-                    auto syncCrossing = -lastSyncValues [bank] / deltaSync;
-                    lastSyncValues [bank] = syncValue;
+                auto sync = (syncCrossing > 0.f) & (syncCrossing <= 1.f) & (syncValue >= 0.f);
+                phase = rack::simd::ifelse (sync, (1.f - syncCrossing) * deltaPhase, phase);
+                emitMask |= sync;
+            }
 
-                    auto sync = (syncCrossing > 0.f) & (syncCrossing <= 1.f) & (syncValue >= 0.f);
-                    phase = rack::simd::ifelse (sync, (1.f - syncCrossing) * deltaPhase, phase);
-                    emitMask |= sync;
-                }
+            phase -= rack::simd::floor (phase);
+            phase.store (emissionPhase + baseChannel);
+            auto emitMaskInt = rack::simd::movemask (emitMask);
 
-                phase -= rack::simd::floor (phase);
-                phase.store (emissionPhase + baseChannel);
-                auto emitMaskInt = rack::simd::movemask (emitMask);
+            auto zeroCross = rack::simd::clamp (prevPhase / rack::simd::fmax (prevPhase - phase, 1e-8f), 0.f, 1.f);
 
-                auto bankSize = std::min (channelCount - baseChannel, SIMDBankSize);
-                for (uint32_t bankIdx = 0; bankIdx < bankSize; bankIdx++) {
-                    if (!(emitMaskInt & (1 << bankIdx)))
-                        continue;
+            auto bankSize = std::min (channelCount - baseChannel, SIMDBankSize);
+            for (uint32_t bankIdx = 0; bankIdx < bankSize; bankIdx++) {
+                if (!(emitMaskInt & (1 << bankIdx)))
+                    continue;
 
-                    auto channel = baseChannel + bankIdx;
-                    auto mask = maskingData.process (channel);
-                    if (mask != PulsarMask::None)
-                        emitPulsar (args, channel, mask == PulsarMask::Rest, sampleIdx);
-                }
+                auto channel = baseChannel + bankIdx;
+                auto mask = maskingData.process (channel);
+                if (mask != PulsarMask::None)
+                    emitPulsar (args, channel, mask == PulsarMask::Rest, zeroCross [bankIdx]);
             }
         }
     }
