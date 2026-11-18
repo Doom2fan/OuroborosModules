@@ -116,19 +116,17 @@ namespace OuroborosModules::DSP {
         }
 
         // Calculate info
-        auto octaves = std::min (static_cast<uint32_t> (std::ceil (std::log2 (allMaxHarmonics))) + 1, maxOctaves);
         auto totalWaveLen = waveLength + InterpSamples;
-        auto totalSampleCount = octaves * frameCount * totalWaveLen;
 
         // Resize arrays
-        samples.resize (totalSampleCount);
-        samples.shrink_to_fit ();
+        samples.clear ();
+        samples.reserve (totalWaveLen * maxOctaves);
 
         // Generate octaves
         auto fftWorkspace = new float [2 * waveLength] ();
+        auto fftOutput = new float [waveLength] ();
 
-        auto samplesData = samples.data ();
-        auto octave = 0;
+        auto octave = 0u;
         auto maxHarmonic = allMaxHarmonics;
         while (maxHarmonic) {
             for (uint32_t frameIdx = 0; frameIdx < frameCount; frameIdx++) {
@@ -138,20 +136,21 @@ namespace OuroborosModules::DSP {
                 std::fill_n (fftWorkspace, 2 * waveLength, 0.f);
                 std::copy_n (frameFFT, 2 * (maxHarmonic + 1), fftWorkspace);
 
-                // Calculate wave frame pos
-                auto wavePos = octave * frameCount * totalWaveLen + frameIdx * totalWaveLen;
-
                 // Reverse FFT
-                fft.irfft (fftWorkspace, samplesData + wavePos);
+                fft.irfft (fftWorkspace, fftOutput);
 
-                // Copy the interpolation samples
-                std::copy_n (samplesData + wavePos, InterpSamples, samplesData + wavePos + waveLength);
+                // Copy the samples
+                samples.insert (samples.end (), fftOutput, fftOutput + waveLength);
+                samples.insert (samples.end (), fftOutput, fftOutput + InterpSamples);
             }
 
             // Octave cut
             maxHarmonic >>= 1;
             octave++;
         }
+
+        // Shrink the samples array
+        samples.shrink_to_fit ();
 
         delete [] fftWorkspace;
         delete [] inSpace;
@@ -163,7 +162,7 @@ namespace OuroborosModules::DSP {
         // Store the wavetable info
         this->waveLength = waveLength;
         this->frameCount = frameCount;
-        this->octaves = octaves;
+        this->octaves = octave;
         this->baseHarmonics = allMaxHarmonics;
 
         return true;
