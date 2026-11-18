@@ -605,7 +605,12 @@ namespace OuroborosModules::Modules::Pulsar {
         if ((!isRest && !outputMain.outputActive) || (isRest && !outputRest.outputActive))
             return;
 
+        const auto& params = parameters [channel];
         auto& pulsars = this->pulsars [channel];
+
+        // Drop the pulsaret if it would alias
+        if (params.frequency * params.cluster >= args.sampleRate / 2.f)
+            return;
 
         uint32_t pulsarIndex = MaxPulsars;
         for (uint32_t i = 0; i < SlotBankCount; i++) {
@@ -619,8 +624,6 @@ namespace OuroborosModules::Modules::Pulsar {
         // All slots occupied, can't emit pulsar
         if (pulsarIndex >= MaxPulsars)
             return;
-
-        const auto& params = parameters [channel];
 
         auto emissionPhase = this->emissionPhase [channel];
         auto emissionFrequency = this->emissionFrequency [channel];
