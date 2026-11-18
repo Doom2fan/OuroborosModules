@@ -690,6 +690,8 @@ namespace OuroborosModules::Modules::Pulsar {
         float noiseArr [SIMDBankSize];
         noiseBuffer.readCount (noiseArr, SIMDBankSize);
         auto noiseVec = VectorF::load (noiseArr);
+        // Mask the noise
+        noiseVec &= (VectorF) (VectorI::load ((int32_t*) (pulsars.waveIndex + baseIndex)) + 1) >= WavesCount - 1;
 
         // Parameters
         auto freq = VectorF::load (pulsars.frequency + baseIndex);
@@ -699,8 +701,6 @@ namespace OuroborosModules::Modules::Pulsar {
 
         auto waveIndexFrac = VectorF::load (pulsars.waveIndexFrac + baseIndex);
         auto windowIndexFrac = VectorF::load (pulsars.windowIndexFrac + baseIndex);
-
-        auto noiseMask = (VectorF) (VectorI::load ((int32_t*) (pulsars.waveIndex + baseIndex)) + 1) >= WavesCount - 1;
 
         // State
         auto usedMask = rack::simd::movemaskInverse<VectorF> (slotMask);
@@ -753,7 +753,7 @@ namespace OuroborosModules::Modules::Pulsar {
 
             auto signal = Math::lerp (
                 Math::lerp (VectorF::load (sample0ArrA), VectorF::load (sample0ArrB), waveFrac),
-                Math::lerp (VectorF::load (sample1ArrA), VectorF::load (sample1ArrB), waveFrac) + (noiseVec & noiseMask),
+                Math::lerp (VectorF::load (sample1ArrA), VectorF::load (sample1ArrB), waveFrac) + noiseVec,
                 waveIndexFrac);
 
             for (uint32_t slot = 0; slot < SIMDBankSize; slot++) {
