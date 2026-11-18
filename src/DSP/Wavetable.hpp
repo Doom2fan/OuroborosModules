@@ -34,6 +34,8 @@ namespace OuroborosModules::DSP {
         uint32_t waveLength = 0;
 
       public:
+        uint32_t getWaveLength () { return waveLength; }
+
         float sample (uint32_t sampleIndex) const {
             assert (sampleIndex < waveLength);
 
