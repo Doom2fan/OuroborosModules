@@ -732,7 +732,9 @@ namespace OuroborosModules::Modules::Pulsar {
             window1Sampler [slot] = getSampler (&wavetables.windows [window0 + 1], frame, pulsars.window1Octave [slotIdx]);
         }
 
-        for (uint32_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
+        VectorF *mainSignal = args.mainSignal;
+        VectorF *restSignal = args.restSignal;
+        for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
             auto windowPhase = rack::simd::clamp (pulsarPhase, 0, 1);
             auto wavePhase = windowPhase * cluster;
             wavePhase -= rack::simd::floor (wavePhase);
@@ -778,8 +780,8 @@ namespace OuroborosModules::Modules::Pulsar {
 
             // Accumulate the signal
             signal &= usedMask;
-            args.mainSignal [sampleIdx] += signal & ~restMask;
-            args.restSignal [sampleIdx] += signal & restMask;
+            *(mainSignal++) += signal & ~restMask;
+            *(restSignal++) += signal & restMask;
 
             // Advance phase
             pulsarPhase += pulsarPhaseIncrement;
@@ -829,9 +831,9 @@ namespace OuroborosModules::Modules::Pulsar {
             pulsars.slotUsed [slotBankIdx] = slotBank;
         }
 
-        for (int i = 0; i < osFactor; i++) {
-            pulsarOut.mainSignal [i] [bankIdx] = Math::hsum (frameArgs.mainSignal [i]);
-            pulsarOut.restSignal [i] [bankIdx] = Math::hsum (frameArgs.restSignal [i]);
+        for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
+            pulsarOut.mainSignal [sampleIdx] [bankIdx] = Math::hsum (frameArgs.mainSignal [sampleIdx]);
+            pulsarOut.restSignal [sampleIdx] [bankIdx] = Math::hsum (frameArgs.restSignal [sampleIdx]);
         }
     }
 
