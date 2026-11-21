@@ -525,7 +525,7 @@ namespace OuroborosModules::Modules::Pulsar {
 
         if (failed) {
             auto sampleRate = curSampleRate;
-            *this = PulsarEngine ();
+            new (this) PulsarEngine ();
             curSampleRate = sampleRate;
 
             return false;
