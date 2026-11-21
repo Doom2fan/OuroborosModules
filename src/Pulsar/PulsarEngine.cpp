@@ -435,9 +435,15 @@ namespace OuroborosModules::Modules::Pulsar {
      * PulsarEngine
      */
     PulsarEngine::PulsarEngine () {
+        pulsars = new PulsarDataStore [Constants::MaxPolyphony];
+        
         wavetables = getWavetables ();
 
         setOversampling (DefaultOversampleRate, true);
+    }
+
+    PulsarEngine::~PulsarEngine () {
+        delete [] pulsars;
     }
 
     json_t* PulsarEngine::channelToJson (uint32_t channel) const {

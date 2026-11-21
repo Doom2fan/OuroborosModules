@@ -296,7 +296,7 @@ namespace OuroborosModules::Modules::Pulsar {
 
         // State
         float curSampleRate = 0.f;
-        PulsarDataStore pulsars [Constants::MaxPolyphony];
+        PulsarDataStore* pulsars = nullptr;
         PulsarMaskingData maskingData;
 
         OutputData outputMain = { };
@@ -313,6 +313,7 @@ namespace OuroborosModules::Modules::Pulsar {
 
       public:
         PulsarEngine ();
+        ~PulsarEngine ();
 
         json_t* channelToJson (uint32_t channel) const;
         bool channelFromJson (json_t* rootJ, uint32_t channel);
