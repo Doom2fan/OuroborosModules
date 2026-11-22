@@ -906,7 +906,7 @@ namespace OuroborosModules::Modules::Pulsar {
             phase.store (emissionPhase + baseChannel);
             auto emitMaskInt = rack::simd::movemask (emitMask);
 
-            auto zeroCross = rack::simd::clamp (prevPhase / rack::simd::fmax (prevPhase - phase, 1e-8f), 0.f, 1.f);
+            auto zeroCross = rack::simd::clamp (Math::calculateZeroCrossing (prevPhase, phase), 0.f, 1.f);
 
             auto bankSize = std::min (channelCount - baseChannel, SIMDBankSize);
             for (uint32_t bankIdx = 0; bankIdx < bankSize; bankIdx++) {

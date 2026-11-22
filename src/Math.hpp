@@ -114,4 +114,9 @@ namespace OuroborosModules::Math {
         static_assert (std::is_integral<T>::value, "T must be an integral type");
         return nextPowerOfTwo_Internal<T, 1u> (n - 1) + 1;
     }
+
+    template<typename T>
+    [[gnu::always_inline]] inline static T calculateZeroCrossing (T p0, T p1) {
+        return p0 / (p0 - p1);
+    }
 }
