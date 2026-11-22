@@ -656,32 +656,55 @@ namespace OuroborosModules::Modules::Pulsar {
             auto baseEdgeFreq = 1.f / std::fmax (args.edgeFactor, args.sampleTime);
             auto restMask = isRest ? VectorF::mask () : VectorF::zero ();
 
-            for (uint32_t baseIndex = 0; baseIndex < MaxPulsars; baseIndex += SIMDBankSize) {
-                auto slot = baseIndex + VectorF (0, 1, 2, 3);
+            for (uint32_t slotBankIdx = 0; slotBankIdx < SlotBankCount; slotBankIdx++) {
+                auto baseSlotIndex = slotBankIdx * SlotBankSize;
+                auto slotBank = pulsars.slotUsed [slotBankIdx];
 
-                // Get parameters
-                auto pulsarRest = VectorF::load (pulsars.isRest + baseIndex) >= .5f;
-                auto edgeFrequency = VectorF::load (pulsars.edgeFrequency + baseIndex);
-                auto edgePhase = VectorF::load (pulsars.edgePhase + baseIndex);
-                auto pulsarFreq = VectorF::load (pulsars.frequency + baseIndex);
+                if (slotBank == 0)
+                    continue;
 
-                // Calculate slot mask
-                auto slotMask = (slot != pulsarIndex) & (pulsarRest ^ ~restMask) & (edgeFrequency <= 0.f);
+                for (uint32_t subBankIdx = 0; subBankIdx < SlotBankSize; subBankIdx += SIMDBankSize) {
+                    auto baseIndex = baseSlotIndex + subBankIdx;
+                    auto slot = baseIndex + VectorF (0, 1, 2, 3);
 
-                // Calculate and set edge frequency and phase
-                auto pulsarDelta = pulsarFreq * args.sampleTime;
-                auto pulsarPhase = rack::simd::clamp (VectorF::load (pulsars.pulsarPhase + baseIndex), 0, 1);
-                auto phaseFrequency = rack::simd::fmax (pulsarDelta / pulsarPhase, pulsarDelta) * args.sampleRate;
+                    auto slotsUsed = (slotBank >> subBankIdx) & 0x0F;
 
-                auto newEdgeFreq = rack::simd::fmax (baseEdgeFreq, phaseFrequency);
-                auto edgeDelta = newEdgeFreq * args.sampleTime;
-                auto newEdgePhase = -sampleOffset * edgeDelta + emissionPhase * newEdgeFreq * emissionFrequencyInv;
+                    if (slotsUsed == 0)
+                        continue;
 
-                edgeFrequency = rack::simd::ifelse (slotMask, newEdgeFreq, edgeFrequency);
-                edgePhase = rack::simd::ifelse (slotMask, newEdgePhase, edgePhase);
+                    auto slotsUsedVec = rack::simd::movemaskInverse<VectorF> (slotsUsed);
 
-                edgeFrequency.store (pulsars.edgeFrequency + baseIndex);
-                edgePhase.store (pulsars.edgePhase + baseIndex);
+                    // Get parameters
+                    auto pulsarRest = VectorF::load (pulsars.isRest + baseIndex) >= .5f;
+                    auto edgeFrequency = VectorF::load (pulsars.edgeFrequency + baseIndex);
+                    auto edgePhase = VectorF::load (pulsars.edgePhase + baseIndex);
+                    auto pulsarFreq = VectorF::load (pulsars.frequency + baseIndex);
+
+                    // Calculate slot mask
+                    auto slotMask = (slot != pulsarIndex) & (pulsarRest ^ ~restMask) & slotsUsedVec;
+
+                    // Calculate and set edge frequency and phase
+                    auto pulsarDelta = pulsarFreq * args.sampleTime;
+                    auto pulsarPhase = VectorF::load (pulsars.pulsarPhase + baseIndex);
+                    auto phaseClamped = rack::simd::clamp (pulsarPhase, 0, 1);
+                    auto phaseFrequency = rack::simd::fmax (pulsarDelta / phaseClamped, pulsarDelta) * args.sampleRate;
+
+                    auto newEdgeFreq = rack::simd::fmax (baseEdgeFreq, phaseFrequency);
+                    auto edgeDelta = newEdgeFreq * args.sampleTime;
+                    auto newEdgePhase = -sampleOffset * edgeDelta + emissionPhase * newEdgeFreq * emissionFrequencyInv;
+
+                    // Kill off pulsars that haven't started yet
+                    auto killMask = slotMask & (pulsarPhase <= 0.f);
+                    slotBank ^= rack::simd::movemask (killMask) << subBankIdx;
+
+                    edgeFrequency = rack::simd::ifelse (slotMask & (edgeFrequency <= 0.f), newEdgeFreq, edgeFrequency);
+                    edgePhase = rack::simd::ifelse (slotMask, newEdgePhase, edgePhase);
+
+                    edgeFrequency.store (pulsars.edgeFrequency + baseIndex);
+                    edgePhase.store (pulsars.edgePhase + baseIndex);
+                }
+
+                pulsars.slotUsed [slotBankIdx] = slotBank;
             }
         }
     }
