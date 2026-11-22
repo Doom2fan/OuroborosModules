@@ -822,16 +822,16 @@ namespace OuroborosModules::Modules::Pulsar {
                 continue;
 
             auto slotBankBaseIdx = slotBankIdx * SlotBankSize;
-            for (uint32_t i = 0; i < SlotBankSize / SIMDBankSize; i++) {
-                frameArgs.slotMask = (slotBank >> (i * SIMDBankSize)) & 0x0F;
+            for (uint32_t bankSubIdx = 0; bankSubIdx < SlotBankSize; bankSubIdx += SIMDBankSize) {
+                frameArgs.slotMask = (slotBank >> bankSubIdx) & 0x0F;
                 if (frameArgs.slotMask == 0)
                     continue;
 
-                frameArgs.baseIndex = slotBankBaseIdx + i * SIMDBankSize;
+                frameArgs.baseIndex = slotBankBaseIdx + bankSubIdx;
                 processPulsarQuad (frameArgs);
 
-                slotBank &= ~(0x0F << (i * SIMDBankSize));
-                slotBank |= frameArgs.slotMask << (i * SIMDBankSize);
+                slotBank &= ~(0x0F << bankSubIdx);
+                slotBank |= frameArgs.slotMask << bankSubIdx;
             }
 
             pulsars.slotUsed [slotBankIdx] = slotBank;
