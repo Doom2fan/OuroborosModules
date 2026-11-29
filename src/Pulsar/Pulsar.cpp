@@ -165,8 +165,8 @@ namespace OuroborosModules::Modules::Pulsar {
 
         // Wave shape
         configParam (PARAM_WAVEINDEX, 0.f, WavesCount - 1.f, 0.f, "Wave shape", "", 0, 1, 1);
-        configParam (PARAM_CLUSTER, 1.f, 6.f, 1.f, "Cluster", "", 0, 1);
-        configParam (PARAM_WAVESHAPER, 0.f, 1.f, 0.f, "Wave fold", "", 0, 100);
+        configParam (PARAM_CLUSTER, 1.f, 6.f, 1.f, "Cluster", "x", 0, 1);
+        configParam (PARAM_WAVESHAPER, 0.f, 1.f, 0.f, "Wave fold", "%", 0, 100);
 
         // Windowing
         configParam (PARAM_WINDOWINDEX, 0.f, WindowsCount - 1.f, 0.f, "Window shape", "", 0, 1, 1);
