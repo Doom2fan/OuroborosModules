@@ -958,8 +958,9 @@ namespace OuroborosModules::Modules::Pulsar {
         auto& pulsars = this->pulsars [channel];
         auto& wavetables = *(this->wavetables);
         auto oversampled = oversampleFactor > 1;
+        auto sampleRate = (oversampleFactor > 2) ? (curSampleRate * 2) : curSampleRate;
 
-        auto normalizedFreq = pulsars.frequency [slot] / curSampleRate;
+        auto normalizedFreq = pulsars.frequency [slot] / sampleRate;
         auto waveFreq = normalizedFreq * pulsars.cluster [slot];
 
         auto wave0 = pulsars.waveIndex [slot];
