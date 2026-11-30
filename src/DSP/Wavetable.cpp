@@ -18,6 +18,8 @@
 
 #include "Wavetable.hpp"
 
+#include "../Math.hpp"
+
 namespace OuroborosModules::DSP {
     /*
      * WavetableSampler
@@ -67,8 +69,55 @@ namespace OuroborosModules::DSP {
         getSampler (frameIndex, octave).sampleRange (outSamples, firstSample, sampleCount);
     }
 
-    bool Wavetable::setSamples (const float* newSamples, uint32_t waveLength, uint32_t frameCount, uint32_t maxOctaves, bool removeDC) {
+    static float calculatePeak (const float* samples, uint32_t sampleCount) {
+        using VectorF = rack::simd::float_4;
+
+        auto maxSIMD = (sampleCount / VectorF::size) * VectorF::size;
+        auto accumVec = VectorF (0);
+        for (uint32_t sampleIdx = 0; sampleIdx < maxSIMD; sampleIdx += VectorF::size)
+            accumVec = rack::simd::fmax (accumVec, rack::simd::abs (VectorF::load (samples + sampleIdx)));
+
+        auto accum = 0;
+        for (uint32_t sampleIdx = maxSIMD; sampleIdx < sampleCount; sampleIdx++)
+            accum = rack::simd::fmax (accum, rack::simd::abs (samples [sampleIdx]));
+
+        return Math::hsum (accumVec) + accum;
+    }
+
+    template<bool applySigmaApprox>
+    static void generateMipmap (const float* inputFFT, float* fftWorkspace, uint32_t waveLength, uint32_t maxHarmonic, float p) {
+        using VectorF = rack::simd::float_4;
+
+        // Zero-fill the workspace above the max harmonic
+        std::fill (fftWorkspace + 2 * (maxHarmonic + 1), fftWorkspace + 2 * waveLength, 0.f);
+        fftWorkspace [0] = inputFFT [0];
+        fftWorkspace [1] = 0.;
+
+        fftWorkspace += 2;
+        inputFFT += 2;
+
+        auto invN = VectorF (1.f / maxHarmonic);
+        for (uint32_t bin = 1; bin <= maxHarmonic + 1; bin += VectorF::size / 2) {
+            auto binVec = VectorF (bin - 1, bin - 1, bin, bin);
+            VectorF scale;
+            if constexpr (applySigmaApprox)
+                scale = rack::simd::pow (rack::dsp::sinc (binVec * invN), p);
+            else
+                scale = 1.f;
+            scale &= binVec < maxHarmonic;
+
+            auto bins = VectorF::load (inputFFT);
+            bins *= scale;
+            bins.store (fftWorkspace);
+
+            inputFFT += VectorF::size;
+            fftWorkspace += VectorF::size;
+        }
+    }
+
+    bool Wavetable::setSamples (const float* newSamples, uint32_t waveLength, uint32_t frameCount, uint32_t maxOctaves, bool removeDC, bool applySigmaApprox) {
         using rack::dsp::RealFFT;
+        using VectorF = rack::simd::float_4;
 
         static constexpr auto InterpSamples = WavetableInterpolators::MaxSampleCount;
         static constexpr float minVal = .000001f; // -120 dB
@@ -88,6 +137,8 @@ namespace OuroborosModules::DSP {
         // Calculate frame FFTs, max harmonics and octave count
         RealFFT fft (waveLength);
         auto inSpace = new float [waveLength] ();
+
+        std::vector<float> framePeaks (frameCount);
         std::vector<float*> fftFrames = { };
 
         uint32_t allMaxHarmonics = 1u;
@@ -95,12 +146,15 @@ namespace OuroborosModules::DSP {
             auto frameFFT = new float [2 * waveLength] ();
             fftFrames.emplace_back (frameFFT);
 
+            // Calculate peaks
+            framePeaks.push_back (calculatePeak (newSamples + waveLength * frameIdx, waveLength));
+
             // Compute the frame's FFT
             for (uint32_t j = 0; j < waveLength; j++)
                 inSpace [j] = newSamples [waveLength * frameIdx + j] / waveLength;
             fft.rfft (inSpace, frameFFT);
 
-            // Remove highest harmonic
+            // Remove highest harmonic and DC.
             if (removeDC)
                 frameFFT [0] = 0.f;
             frameFFT [1] = 0.f;
@@ -123,7 +177,7 @@ namespace OuroborosModules::DSP {
         samples.reserve (totalWaveLen * maxOctaves);
 
         // Generate octaves
-        auto fftWorkspace = new float [2 * waveLength] ();
+        auto fftWorkspace = new float [2 * waveLength + VectorF::size] ();
         auto fftOutput = new float [waveLength] ();
 
         auto octave = 0u;
@@ -132,9 +186,10 @@ namespace OuroborosModules::DSP {
             for (uint32_t frameIdx = 0; frameIdx < frameCount; frameIdx++) {
                 auto frameFFT = fftFrames [frameIdx];
 
-                // Fill the table with harmonics
-                std::fill_n (fftWorkspace, 2 * waveLength, 0.f);
-                std::copy_n (frameFFT, 2 * (maxHarmonic + 1), fftWorkspace);
+                if (applySigmaApprox)
+                    generateMipmap<true> (frameFFT, fftWorkspace, waveLength, maxHarmonic, 1.);
+                else
+                    generateMipmap<false> (frameFFT, fftWorkspace, waveLength, maxHarmonic, 1.);
 
                 // Reverse FFT
                 fft.irfft (fftWorkspace, fftOutput);

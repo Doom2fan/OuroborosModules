@@ -26,6 +26,8 @@
 namespace OuroborosModules::DSP {
     struct Wavetable;
 
+    static const float SigmaApproxP = 20;
+
     struct WavetableSampler {
         friend Wavetable;
 
@@ -117,11 +119,13 @@ namespace OuroborosModules::DSP {
          * waveLength: The length of the wave in samples. Must be non-zero and a multiple of 32.
          * frameCount: The number of frames in the wavetable. Must be greater than 0.
          * maxOctaves: The maximum number of octaves the wavetable may have. Must be greater than 0.
+         * removeDC: Whether to remove any DC offset.
+         * applySigmaApprox: Whether to apply Lanczos "sigma approximation" to diminish Gibbs overshoot.
          */
         bool setSamples (
             const float* newSamples,
             uint32_t waveLength, uint32_t frameCount,
             uint32_t maxOctaves = std::numeric_limits<uint32_t>::max (),
-            bool removeDC = true);
+            bool removeDC = true, bool applySigmaApprox = true);
     };
 }
