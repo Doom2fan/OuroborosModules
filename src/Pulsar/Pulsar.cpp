@@ -447,6 +447,7 @@ namespace OuroborosModules::Modules::Pulsar {
     }
 
     void PulsarModule::onReset (const ResetEvent& e) {
+        // Options
         displayColor = DisplayColor::createDefault ();
         displayChannel = 0;
 
@@ -454,6 +455,9 @@ namespace OuroborosModules::Modules::Pulsar {
 
         dcBlockerAudio = true;
         dcBlockerLFO = false;
+
+        // Reset the engine
+        new (&engine) PulsarEngine ();
 
         // Perform the reset twice to ensure everything gets reset properly
         for (int i = 0; i < 2; i++) {
