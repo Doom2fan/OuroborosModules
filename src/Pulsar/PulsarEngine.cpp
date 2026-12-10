@@ -436,7 +436,7 @@ namespace OuroborosModules::Modules::Pulsar {
      */
     PulsarEngine::PulsarEngine () {
         pulsars = new PulsarDataStore [Constants::MaxPolyphony];
-        
+
         wavetables = getWavetables ();
 
         setOversampling (DefaultOversampleRate, true);
@@ -711,6 +711,8 @@ namespace OuroborosModules::Modules::Pulsar {
 
     [[gnu::hot]]
     void PulsarEngine::processPulsarQuad (PulsarFrameArgs& args) {
+        using rack::simd::clamp;
+
         auto osFactor = oversampleFactor;
 
         auto slotMask = args.slotMask;
@@ -761,10 +763,7 @@ namespace OuroborosModules::Modules::Pulsar {
             window1Sampler [slot] = getSampler (&wavetables.windows [window0 + 1], frame, pulsars.window1Octave [slotIdx]);
         }
 
-        VectorF *mainSignal = args.mainSignal;
-        VectorF *restSignal = args.restSignal;
-        for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
-            auto windowPhase = rack::simd::clamp (pulsarPhase, 0, 1);
+        auto calculateSignal = [&] (VectorF windowPhase, VectorF edgePhase) {
             auto wavePhase = windowPhase * cluster;
             wavePhase -= rack::simd::floor (wavePhase);
 
@@ -805,7 +804,17 @@ namespace OuroborosModules::Modules::Pulsar {
 
             // Apply windowing
             signal *= Math::lerp (VectorF (1.f), windowSignal, windowAmount);
-            signal *= 1.f - rack::simd::clamp (edgePhase, 0, 1);
+            signal *= 1.f - edgePhase;
+
+            return signal;
+        };
+
+        VectorF *mainSignal = args.mainSignal;
+        VectorF *restSignal = args.restSignal;
+        for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
+            // Calculate the signal
+            auto windowPhase = clamp (pulsarPhase, 0, 1);
+            auto signal = calculateSignal (windowPhase, clamp (edgePhase, 0, 1));
 
             // Accumulate the signal
             signal &= usedMask;
