@@ -20,6 +20,7 @@
 
 #include "../DSP/Wavetable.hpp"
 #include "../DSP/Resamplers.hpp"
+#include "../DSP/MinBlep.hpp"
 #include "../PluginDef.hpp"
 
 namespace OuroborosModules::Modules::Pulsar {
@@ -39,6 +40,11 @@ namespace OuroborosModules::Modules::Pulsar {
     static constexpr uint32_t SIMDBankCount = static_cast<uint32_t> (static_cast<float> (Constants::MaxPolyphony) / SIMDBankSize + .5f);
     using VectorF = rack::simd::Vector<float, SIMDBankSize>;
     using VectorI = rack::simd::Vector<int32_t, SIMDBankSize>;
+
+    static constexpr uint32_t MinBlep_Crossings = 16;
+    static constexpr uint32_t MinBlep_Oversamples = 16;
+    static constexpr uint32_t MinBlepBufferSize = MinBlep_Crossings * MinBlep_Oversamples * MaxOversample + MaxOversample + 1;
+    using BlepBuffer = DSP::MinBlepBuffer<MinBlepBufferSize, float>;
 
     /*
      * Wavetables
@@ -264,6 +270,9 @@ namespace OuroborosModules::Modules::Pulsar {
             VectorF mainSignal [MaxOversample] = { };
             VectorF restSignal [MaxOversample] = { };
 
+            BlepBuffer* blepMain = nullptr;
+            BlepBuffer* blepRest = nullptr;
+
             // Per-quad
             uint32_t baseIndex = 0;
             uint32_t slotMask = 0;
@@ -301,6 +310,9 @@ namespace OuroborosModules::Modules::Pulsar {
 
         OutputData outputMain = { };
         OutputData outputRest = { };
+
+        BlepBuffer* blepMain = nullptr;
+        BlepBuffer* blepRest = nullptr;
 
         VectorF lastSyncValues [SIMDBankCount] = { };
         float emissionPhase [Constants::MaxPolyphony] = { };

@@ -105,6 +105,14 @@ namespace OuroborosModules::Modules::Pulsar {
     }
 
     /*
+     * MinBLEP
+     */
+    static const DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples>& getMinBlep () {
+        static DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples> minBlep;
+        return minBlep;
+    }
+
+    /*
      * PulsarMaskingData
      */
     json_t* PulsarMaskingData::dataToJson () const {
@@ -437,13 +445,27 @@ namespace OuroborosModules::Modules::Pulsar {
     PulsarEngine::PulsarEngine () {
         pulsars = new PulsarDataStore [Constants::MaxPolyphony];
 
+        blepMain = new BlepBuffer [Constants::MaxPolyphony];
+        blepRest = new BlepBuffer [Constants::MaxPolyphony];
+
+        for (uint32_t channel = 0; channel < Constants::MaxPolyphony; channel++) {
+            new (blepMain + channel) BlepBuffer ();
+            new (blepRest + channel) BlepBuffer ();
+        }
+
         wavetables = getWavetables ();
 
         setOversampling (DefaultOversampleRate, true);
+
+        // Make sure the MinBLEP tables have been generated
+        getMinBlep ();
     }
 
     PulsarEngine::~PulsarEngine () {
         delete [] pulsars;
+
+        delete [] blepMain;
+        delete [] blepRest;
     }
 
     json_t* PulsarEngine::channelToJson (uint32_t channel) const {
@@ -558,6 +580,11 @@ namespace OuroborosModules::Modules::Pulsar {
 
             outputMain.dcBlocker [bank].setCutoffFreq (Constants::DefaultDCBlockerCutoff, curSampleRate * factor);
             outputRest.dcBlocker [bank].setCutoffFreq (Constants::DefaultDCBlockerCutoff, curSampleRate * factor);
+        }
+
+        for (uint32_t channel = 0; channel < Constants::MaxPolyphony; channel++) {
+            blepMain [channel].reset ();
+            blepRest [channel].reset ();
         }
 
         updatePulsarOctaves (curSampleRate);
@@ -710,7 +737,10 @@ namespace OuroborosModules::Modules::Pulsar {
 
     [[gnu::hot]]
     void PulsarEngine::processPulsarQuad (PulsarFrameArgs& args) {
+        using Math::calculateZeroCrossing;
         using rack::simd::clamp;
+        using rack::simd::ifelse;
+        using rack::simd::movemask;
 
         auto osFactor = oversampleFactor;
 
@@ -731,6 +761,7 @@ namespace OuroborosModules::Modules::Pulsar {
         auto cluster = VectorF::load (pulsars.cluster + baseIndex);
         auto windowAmount = VectorF::load (pulsars.windowAmount + baseIndex);
         auto restMask = VectorF::load (pulsars.isRest + baseIndex) >= .5f;
+        auto restMaskInt = movemask (restMask);
 
         auto waveIndexFrac = VectorF::load (pulsars.waveIndexFrac + baseIndex);
         auto windowIndexFrac = VectorF::load (pulsars.windowIndexFrac + baseIndex);
@@ -808,10 +839,58 @@ namespace OuroborosModules::Modules::Pulsar {
             return signal;
         };
 
+        auto& minBlep = getMinBlep ();
+        auto insertBLEP = [&] (uint32_t mask, VectorF signals, VectorI sampleIdx, VectorF sampleFracs, bool blamp) {
+            for (uint32_t slot = 0; slot < SIMDBankSize; slot++) {
+                if ((mask & (1 << slot)) == 0)
+                    continue;
+
+                auto signal = signals [slot];
+                if (std::fabs (signal) < 1e-8f)
+                    continue;
+
+                auto* blep = (restMaskInt & (1 << slot)) == 0 ? args.blepMain : args.blepRest;
+                auto blepBuffer = blep->startData () + sampleIdx [slot];
+                auto sampleFrac = sampleFracs [slot];
+
+                if (!blamp)
+                    minBlep.insertDiscontinuity (sampleFrac, signal, blepBuffer);
+                else
+                    minBlep.insertSlopeDiscontinuity (sampleFrac, signal, blepBuffer);
+            }
+        };
+
+        // Pulsar start BLEP
+        if (auto blepMask = (pulsarPhase <= 0) & usedMask; auto blepMaskInt = movemask (blepMask)) {
+            auto crossTime = calculateZeroCrossing (pulsarPhase, pulsarPhase + pulsarPhaseIncrement * osFactor) * osFactor;
+            auto crossFrac = crossTime - rack::simd::floor (crossTime);
+            auto sampleIdx = VectorI (crossTime);
+
+            // Make sure the mask is correct
+            blepMask &= (crossTime >= 0) & (crossTime <= osFactor);
+            blepMaskInt = movemask (blepMask);
+
+            auto magnitude = calculateSignal (0.f, 0.f);
+            insertBLEP (blepMaskInt, magnitude, sampleIdx, crossFrac, false);
+
+            // Calculate and apply BLAMP
+            auto lineRun = 1.f / WavetableLength;
+            auto lineY0 = calculateSignal (0.f, 0.f);
+            auto lineY1 = calculateSignal (lineRun, 0.f);
+
+            auto slope = (lineY1 - lineY0) / lineRun;
+            slope *= pulsarPhaseIncrement;
+
+            insertBLEP (blepMaskInt, slope, sampleIdx, crossFrac, true);
+        }
+
         VectorF *mainSignal = args.mainSignal;
         VectorF *restSignal = args.restSignal;
         for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
             // Advance phase
+            auto prevPulsarPhase = pulsarPhase;
+            auto prevEdgePhase = edgePhase;
+
             pulsarPhase += pulsarPhaseIncrement & usedMask;
             edgePhase += edgePhaseIncrement & usedMask;
 
@@ -824,6 +903,30 @@ namespace OuroborosModules::Modules::Pulsar {
             *(mainSignal++) += signal & ~restMask;
             *(restSignal++) += signal & restMask;
 
+            // Pulsar end BLEP/BLAMP
+            if (
+                auto blepMask = (prevPulsarPhase < 1) & (pulsarPhase >= 1) & (edgePhase < 1);
+                auto blepMaskInt = movemask (blepMask) & 0x0F
+            ) {
+                auto phaseFrac = calculateZeroCrossing (prevPulsarPhase - 1, pulsarPhase - 1);
+                auto blepEdge = clamp (prevEdgePhase + phaseFrac * edgePhaseIncrement, 0, 1);
+
+                // Calculate and apply BLEP
+                auto magnitude = -calculateSignal (1.f, blepEdge);
+                insertBLEP (blepMaskInt, magnitude, sampleIdx + 1, phaseFrac, false);
+
+                // Calculate and apply BLAMP
+                auto lineRun = 1.f / WavetableLength;
+                auto edgeRun = lineRun / pulsarPhaseIncrement * edgePhaseIncrement;
+                auto lineY0 = calculateSignal (1.f - lineRun, blepEdge - edgeRun);
+                auto lineY1 = calculateSignal (1.f, blepEdge);
+
+                auto slope = (lineY1 - lineY0) / lineRun;
+                slope *= -pulsarPhaseIncrement;
+
+                insertBLEP (blepMaskInt, slope, sampleIdx, phaseFrac, true);
+            }
+
             usedMask &= (pulsarPhase < 1) & (edgePhase < 1);
         }
 
@@ -832,7 +935,7 @@ namespace OuroborosModules::Modules::Pulsar {
         edgePhase.store (pulsars.edgePhase + baseIndex);
 
         // Update the used slots
-        args.slotMask &= rack::simd::movemask (usedMask) & 0x0F;
+        args.slotMask &= movemask (usedMask) & 0x0F;
     }
 
     [[gnu::hot]]
@@ -843,6 +946,9 @@ namespace OuroborosModules::Modules::Pulsar {
         PulsarFrameArgs frameArgs = { };
         frameArgs.osSampleRate = args.sampleRate * osFactor;
         frameArgs.osSampleTime = 1.f / frameArgs.osSampleRate;
+
+        frameArgs.blepMain = blepMain + channel;
+        frameArgs.blepRest = blepRest + channel;
 
         frameArgs.pulsars = &pulsars;
         frameArgs.wavetables = args.wavetables;
@@ -869,8 +975,14 @@ namespace OuroborosModules::Modules::Pulsar {
         }
 
         for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
-            pulsarOut.mainSignal [sampleIdx] [bankIdx] = Math::hsum (frameArgs.mainSignal [sampleIdx]);
-            pulsarOut.restSignal [sampleIdx] [bankIdx] = Math::hsum (frameArgs.restSignal [sampleIdx]);
+            auto mainSignal = Math::hsum (frameArgs.mainSignal [sampleIdx]);
+            auto restSignal = Math::hsum (frameArgs.restSignal [sampleIdx]);
+
+            mainSignal += frameArgs.blepMain->shift ();
+            restSignal += frameArgs.blepRest->shift ();
+
+            pulsarOut.mainSignal [sampleIdx] [bankIdx] = mainSignal;
+            pulsarOut.restSignal [sampleIdx] [bankIdx] = restSignal;
         }
     }
 
