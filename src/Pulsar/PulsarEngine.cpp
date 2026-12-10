@@ -113,6 +113,19 @@ namespace OuroborosModules::Modules::Pulsar {
     }
 
     /*
+     * Edge factor
+     */
+    template<typename T>
+    T edgeWindow (T phase) {
+        return rack::simd::cos (M_PI * phase) * .5f + .5f;
+    }
+
+    template<typename T>
+    T edgeWindowDerivative (T phase) {
+        return -rack::simd::sin (M_PI * phase) * M_PI_2;
+    }
+
+    /*
      * PulsarMaskingData
      */
     json_t* PulsarMaskingData::dataToJson () const {
@@ -834,7 +847,7 @@ namespace OuroborosModules::Modules::Pulsar {
 
             // Apply windowing
             signal *= Math::lerp (VectorF (1.f), windowSignal, windowAmount);
-            signal *= 1.f - edgePhase;
+            signal *= edgeWindow (edgePhase);
 
             return signal;
         };
@@ -911,19 +924,23 @@ namespace OuroborosModules::Modules::Pulsar {
                 auto phaseFrac = calculateZeroCrossing (prevPulsarPhase - 1, pulsarPhase - 1);
                 auto blepEdge = clamp (prevEdgePhase + phaseFrac * edgePhaseIncrement, 0, 1);
 
+                auto signalValue = calculateSignal (1.f, 0.f);
+                auto edgeValue = edgeWindow (blepEdge);
+
                 // Calculate and apply BLEP
-                auto magnitude = -calculateSignal (1.f, blepEdge);
+                auto magnitude = -(signalValue * edgeValue);
                 insertBLEP (blepMaskInt, magnitude, sampleIdx + 1, phaseFrac, false);
 
                 // Calculate and apply BLAMP
                 auto lineRun = 1.f / WavetableLength;
-                auto edgeRun = lineRun / pulsarPhaseIncrement * edgePhaseIncrement;
-                auto lineY0 = calculateSignal (1.f - lineRun, blepEdge - edgeRun);
-                auto lineY1 = calculateSignal (1.f, blepEdge);
+                auto lineY0 = calculateSignal (1.f - lineRun, 0.f);
+                auto lineY1 = signalValue;
 
-                auto slope = (lineY1 - lineY0) / lineRun;
+                auto signalSlope = (lineY1 - lineY0) / lineRun;
+                auto edgeSlope = edgeWindowDerivative (blepEdge);
+                auto slope = signalSlope * edgeValue + lineY1 * edgeSlope;
+
                 slope *= -pulsarPhaseIncrement;
-
                 insertBLEP (blepMaskInt, slope, sampleIdx, phaseFrac, true);
             }
 
