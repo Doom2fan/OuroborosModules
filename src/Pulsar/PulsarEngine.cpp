@@ -631,12 +631,8 @@ namespace OuroborosModules::Modules::Pulsar {
         if (pulsarIndex >= MaxPulsars)
             return;
 
-        auto emissionPhase = this->emissionPhase [channel];
-        auto emissionFrequency = this->emissionFrequency [channel];
-        auto emissionFrequencyInv = 1.f / emissionFrequency;
-
         auto deltaPhase = params.frequency / args.sampleRate;
-        auto basePhase = -sampleOffset * deltaPhase + emissionPhase * params.frequency * emissionFrequencyInv;
+        auto basePhase = -sampleOffset * deltaPhase;
 
         // Parameters
         pulsars.setSlot (pulsarIndex, true);
@@ -681,7 +677,10 @@ namespace OuroborosModules::Modules::Pulsar {
                     auto pulsarFreq = VectorF::load (pulsars.frequency + baseIndex);
 
                     // Calculate slot mask
-                    auto slotMask = (slot != pulsarIndex) & (pulsarRest ^ ~restMask) & slotsUsedVec;
+                    auto slotMask = (slot != pulsarIndex)
+                                  & (pulsarRest ^ ~restMask)
+                                  & (edgeFrequency <= 0.f)
+                                  & slotsUsedVec;
 
                     // Calculate and set edge frequency and phase
                     auto pulsarDelta = pulsarFreq * args.sampleTime;
@@ -691,13 +690,13 @@ namespace OuroborosModules::Modules::Pulsar {
 
                     auto newEdgeFreq = rack::simd::fmax (baseEdgeFreq, phaseFrequency);
                     auto edgeDelta = newEdgeFreq * args.sampleTime;
-                    auto newEdgePhase = -sampleOffset * edgeDelta + emissionPhase * newEdgeFreq * emissionFrequencyInv;
+                    auto newEdgePhase = -sampleOffset * edgeDelta;
 
                     // Kill off pulsars that haven't started yet
                     auto killMask = slotMask & (pulsarPhase <= 0.f);
                     slotBank ^= rack::simd::movemask (killMask) << subBankIdx;
 
-                    edgeFrequency = rack::simd::ifelse (slotMask & (edgeFrequency <= 0.f), newEdgeFreq, edgeFrequency);
+                    edgeFrequency = rack::simd::ifelse (slotMask, newEdgeFreq, edgeFrequency);
                     edgePhase = rack::simd::ifelse (slotMask, newEdgePhase, edgePhase);
 
                     edgeFrequency.store (pulsars.edgeFrequency + baseIndex);
@@ -812,6 +811,10 @@ namespace OuroborosModules::Modules::Pulsar {
         VectorF *mainSignal = args.mainSignal;
         VectorF *restSignal = args.restSignal;
         for (uint8_t sampleIdx = 0; sampleIdx < osFactor; sampleIdx++) {
+            // Advance phase
+            pulsarPhase += pulsarPhaseIncrement & usedMask;
+            edgePhase += edgePhaseIncrement & usedMask;
+
             // Calculate the signal
             auto windowPhase = clamp (pulsarPhase, 0, 1);
             auto signal = calculateSignal (windowPhase, clamp (edgePhase, 0, 1));
@@ -821,11 +824,7 @@ namespace OuroborosModules::Modules::Pulsar {
             *(mainSignal++) += signal & ~restMask;
             *(restSignal++) += signal & restMask;
 
-            // Advance phase
-            pulsarPhase += pulsarPhaseIncrement;
-            edgePhase += edgePhaseIncrement;
-
-            usedMask &= (pulsarPhase <= 1) & (edgePhase <= 1);
+            usedMask &= (pulsarPhase < 1) & (edgePhase < 1);
         }
 
         // Store phase
@@ -936,9 +935,9 @@ namespace OuroborosModules::Modules::Pulsar {
 
             phase -= rack::simd::floor (phase);
             phase.store (emissionPhase + baseChannel);
-            auto emitMaskInt = rack::simd::movemask (emitMask);
 
-            auto zeroCross = rack::simd::clamp (Math::calculateZeroCrossing (prevPhase, phase), 0.f, 1.f);
+            auto emitMaskInt = rack::simd::movemask (emitMask);
+            auto zeroCross = rack::simd::clamp (Math::calculateZeroCrossing (prevPhase - 1, phase), 0.f, 1.f);
 
             auto bankSize = std::min (channelCount - baseChannel, SIMDBankSize);
             for (uint32_t bankIdx = 0; bankIdx < bankSize; bankIdx++) {
