@@ -327,6 +327,9 @@ namespace OuroborosModules::Modules::Pulsar {
         PulsarEngine ();
         ~PulsarEngine ();
 
+        PulsarEngine (const PulsarEngine& x) = delete;
+        void operator= (const PulsarEngine& x) = delete;
+
         json_t* channelToJson (uint32_t channel) const;
         bool channelFromJson (json_t* rootJ, uint32_t channel);
 

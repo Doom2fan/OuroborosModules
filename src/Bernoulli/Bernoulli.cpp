@@ -32,7 +32,7 @@ namespace OuroborosModules::Modules::Bernoulli {
         config (PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
 
         // Configure parameters.
-        for (int i = 0; i < GatesCount; i++) {
+        for (uint32_t i = 0; i < GatesCount; i++) {
             auto probabilityText = fmt::format (FMT_STRING ("Channel {} probability"), i + 1);
             configParam (PARAM_PROBABILITY + i, 0.f, 1.f, .5f, probabilityText, "%", 0, 100);
 
@@ -136,7 +136,7 @@ namespace OuroborosModules::Modules::Bernoulli {
     json_t* BernoulliModule::dataToJson () {
         auto rootJ = ModuleBase::dataToJson ();
 
-        for (int i = 0; i < GatesCount; i++)
+        for (uint32_t i = 0; i < GatesCount; i++)
             json_object_set_new_auto (rootJ, getGateJsonName (i).c_str (), bernoulliGates [i]);
 
         json_object_set_new_auto (rootJ, "randomizeProbability", randomizeProbability);
@@ -149,7 +149,7 @@ namespace OuroborosModules::Modules::Bernoulli {
     void BernoulliModule::dataFromJson (json_t* rootJ) {
         ModuleBase::dataFromJson (rootJ);
 
-        for (int i = 0; i < GatesCount; i++)
+        for (uint32_t i = 0; i < GatesCount; i++)
             json_object_try_get_auto (rootJ, getGateJsonName (i).c_str (), bernoulliGates [i]);
 
         json_object_try_get_auto (rootJ, "randomizeProbability", randomizeProbability);
@@ -161,8 +161,8 @@ namespace OuroborosModules::Modules::Bernoulli {
         auto lightTime = args.sampleTime * clockLights.division;
         auto lightClocked = clockLights.process ();
 
-        int lastConnected = -1;
-        for (int i = 0; i < GatesCount; i++) {
+        uint32_t lastConnected = GatesCount;
+        for (uint32_t i = 0; i < GatesCount; i++) {
             auto& gate = bernoulliGates [i];
 
             auto modeValue = static_cast<int> (getParam (PARAM_MODE + i));
@@ -171,7 +171,7 @@ namespace OuroborosModules::Modules::Bernoulli {
 
             float gateInput;
             if (!isInputConnected (INPUT_TRIGGER + i))
-                gateInput = getInput (INPUT_TRIGGER + (lastConnected >= 0 ? lastConnected : i));
+                gateInput = getInput (INPUT_TRIGGER + (lastConnected < GatesCount ? lastConnected : i));
             else {
                 gateInput = getInput (INPUT_TRIGGER + i);
                 lastConnected = i;
@@ -194,7 +194,7 @@ namespace OuroborosModules::Modules::Bernoulli {
     }
 
     void BernoulliModule::onRandomize (const RandomizeEvent& e) {
-        for (int i = 0; i < GatesCount; i++) {
+        for (uint32_t i = 0; i < GatesCount; i++) {
             getParamQuantity (PARAM_PROBABILITY + i)->randomizeEnabled = randomizeProbability;
             getParamQuantity (PARAM_PROBABILITY_CV + i)->randomizeEnabled = randomizeProbabilityCV;
             getParamQuantity (PARAM_MODE + i)->randomizeEnabled = randomizeModes;
