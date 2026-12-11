@@ -57,3 +57,4 @@ Surge XT's Hilbert Transform from sst-basic-blocks (src/DSP/HilbertTransform.h) 
 VCV Fundamental VCA, used in ST-VCA [GNU GPL 3.0] - (c) 2016-2023 VCV  
 VCV Rack text field (src/UI/MenuItems/TextField.hpp/cpp) [GNU GPL 3.0] - (c) 2016-2023 VCV  
 VCV Rack's cable drawing code (src/MetaHandler_Cables.cpp) [GNU GPL 3.0] - (c) 2016-2023 VCV  
+VCV Fundamental's MinBLEP code (src/DSP/MinBlep.hpp) [GNU GPL 3.0] - (c) 2016-2026 VCV  
