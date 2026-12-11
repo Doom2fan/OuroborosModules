@@ -108,7 +108,7 @@ namespace OuroborosModules::Modules::Pulsar {
      * MinBLEP
      */
     [[using gnu: always_inline, hot]]
-    static const DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples>& getMinBlep () {
+    static inline const DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples>& getMinBlep () {
         static DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples> minBlep;
         return minBlep;
     }
