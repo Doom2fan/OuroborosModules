@@ -116,8 +116,14 @@ namespace OuroborosModules::Modules::Pulsar {
      * Edge factor
      */
     template<typename T>
-    static T edgeWindow (T phase) {
-        return rack::simd::cos (M_PI * phase) * .5f + .5f;
+    static T edgeWindow (T x) {
+        auto x2 = x * x;
+
+        return rack::simd::ifelse (
+            x <= .5f,
+            6.f * (x - 1.f) * x2 + 1.f,
+            2.f * rack::simd::pow (1 - x, 3)
+        );
     }
 
     static constexpr float calculateMaxEdgeFrequency (float sampleRate) {
