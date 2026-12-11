@@ -99,7 +99,7 @@ namespace OuroborosModules::Modules::Pulsar {
     }
 
     [[using gnu: always_inline, hot]]
-    inline uint32_t calcOctave (const DSP::Wavetable& wavetable, float phaseIncrement, bool oversampled) {
+    static inline uint32_t calcOctave (const DSP::Wavetable& wavetable, float phaseIncrement, bool oversampled) {
         auto value = wavetable.calculateOctave (phaseIncrement);
         return static_cast<uint32_t> (oversampled ? std::floor (value) : std::ceil (value));
     }
@@ -107,6 +107,7 @@ namespace OuroborosModules::Modules::Pulsar {
     /*
      * MinBLEP
      */
+    [[using gnu: always_inline, hot]]
     static const DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples>& getMinBlep () {
         static DSP::MinBlep<MinBlep_Crossings, MinBlep_Oversamples> minBlep;
         return minBlep;
@@ -116,7 +117,8 @@ namespace OuroborosModules::Modules::Pulsar {
      * Edge factor
      */
     template<typename T>
-    static T edgeWindow (T x) {
+    [[using gnu: always_inline, hot]]
+    static inline T edgeWindow (T x) {
         auto x2 = x * x;
 
         return rack::simd::ifelse (
@@ -126,7 +128,8 @@ namespace OuroborosModules::Modules::Pulsar {
         );
     }
 
-    static constexpr float calculateMaxEdgeFrequency (float sampleRate) {
+    [[using gnu: always_inline, hot]]
+    static inline constexpr float calculateMaxEdgeFrequency (float sampleRate) {
         return sampleRate * .5f - .01f;
     }
 
