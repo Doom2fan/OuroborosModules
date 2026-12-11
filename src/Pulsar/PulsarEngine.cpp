@@ -116,13 +116,12 @@ namespace OuroborosModules::Modules::Pulsar {
      * Edge factor
      */
     template<typename T>
-    T edgeWindow (T phase) {
+    static T edgeWindow (T phase) {
         return rack::simd::cos (M_PI * phase) * .5f + .5f;
     }
 
-    template<typename T>
-    T edgeWindowDerivative (T phase) {
-        return -rack::simd::sin (M_PI * phase) * M_PI_2;
+    static constexpr float calculateMaxEdgeFrequency (float sampleRate) {
+        return sampleRate * .5f - .01f;
     }
 
     /*
@@ -689,8 +688,12 @@ namespace OuroborosModules::Modules::Pulsar {
         setPulsarOctave (channel, pulsarIndex);
 
         if (!overlapMode) {
-            auto baseEdgeFreq = 1.f / std::fmax (args.edgeFactor, args.sampleTime);
             auto restMask = isRest ? VectorF::mask () : VectorF::zero ();
+
+            // Calculate the actual edge frequency
+            auto maxEdgeFreq = calculateMaxEdgeFrequency (args.sampleRate);
+            auto edgeFreq = std::fmin (1.f / args.edgeFactor, maxEdgeFreq);
+            edgeFreq = rack::simd::fmax (edgeFreq, params.frequency);
 
             for (uint32_t slotBankIdx = 0; slotBankIdx < SlotBankCount; slotBankIdx++) {
                 auto baseSlotIndex = slotBankIdx * SlotBankSize;
@@ -713,8 +716,6 @@ namespace OuroborosModules::Modules::Pulsar {
                     // Get parameters
                     auto pulsarRest = VectorF::load (pulsars.isRest + baseIndex) >= .5f;
                     auto edgeFrequency = VectorF::load (pulsars.edgeFrequency + baseIndex);
-                    auto edgePhase = VectorF::load (pulsars.edgePhase + baseIndex);
-                    auto pulsarFreq = VectorF::load (pulsars.frequency + baseIndex);
 
                     // Calculate slot mask
                     auto slotMask = (slot != pulsarIndex)
@@ -722,21 +723,22 @@ namespace OuroborosModules::Modules::Pulsar {
                                   & (edgeFrequency <= 0.f)
                                   & slotsUsedVec;
 
-                    // Calculate and set edge frequency and phase
-                    auto pulsarDelta = pulsarFreq * args.sampleTime;
-                    auto pulsarPhase = VectorF::load (pulsars.pulsarPhase + baseIndex);
-                    auto phaseClamped = rack::simd::clamp (pulsarPhase, 0, 1);
-                    auto phaseFrequency = rack::simd::fmax (pulsarDelta / phaseClamped, pulsarDelta) * args.sampleRate;
+                    if ((rack::simd::movemask (slotMask) & 0x0F) == 0)
+                        continue;
 
-                    auto newEdgeFreq = rack::simd::fmax (baseEdgeFreq, phaseFrequency);
-                    auto edgeDelta = newEdgeFreq * args.sampleTime;
+                    // Get phases
+                    auto edgePhase = VectorF::load (pulsars.edgePhase + baseIndex);
+                    auto pulsarPhase = VectorF::load (pulsars.pulsarPhase + baseIndex);
+
+                    // Calculate and set edge frequency and phase
+                    auto edgeDelta = edgeFreq * args.sampleTime;
                     auto newEdgePhase = -sampleOffset * edgeDelta;
 
                     // Kill off pulsars that haven't started yet
                     auto killMask = slotMask & (pulsarPhase <= 0.f);
                     slotBank ^= rack::simd::movemask (killMask) << subBankIdx;
 
-                    edgeFrequency = rack::simd::ifelse (slotMask, newEdgeFreq, edgeFrequency);
+                    edgeFrequency = rack::simd::ifelse (slotMask, edgeFreq, edgeFrequency);
                     edgePhase = rack::simd::ifelse (slotMask, newEdgePhase, edgePhase);
 
                     edgeFrequency.store (pulsars.edgeFrequency + baseIndex);
@@ -918,29 +920,27 @@ namespace OuroborosModules::Modules::Pulsar {
 
             // Pulsar end BLEP/BLAMP
             if (
-                auto blepMask = (prevPulsarPhase < 1) & (pulsarPhase >= 1) & (edgePhase < 1);
+                auto blepMask = (prevPulsarPhase < 1) & (pulsarPhase >= 1);
                 auto blepMaskInt = movemask (blepMask) & 0x0F
             ) {
                 auto phaseFrac = calculateZeroCrossing (prevPulsarPhase - 1, pulsarPhase - 1);
                 auto blepEdge = clamp (prevEdgePhase + phaseFrac * edgePhaseIncrement, 0, 1);
 
-                auto signalValue = calculateSignal (1.f, 0.f);
-                auto edgeValue = edgeWindow (blepEdge);
+                auto signalValue = calculateSignal (1.f, blepEdge);
 
                 // Calculate and apply BLEP
-                auto magnitude = -(signalValue * edgeValue);
+                auto magnitude = -signalValue;
                 insertBLEP (blepMaskInt, magnitude, sampleIdx + 1, phaseFrac, false);
 
                 // Calculate and apply BLAMP
                 auto lineRun = 1.f / WavetableLength;
-                auto lineY0 = calculateSignal (1.f - lineRun, 0.f);
+                auto edgeRun = lineRun / pulsarPhaseIncrement * edgePhaseIncrement;
+                auto lineY0 = calculateSignal (1.f - lineRun, blepEdge - edgeRun);
                 auto lineY1 = signalValue;
 
-                auto signalSlope = (lineY1 - lineY0) / lineRun;
-                auto edgeSlope = edgeWindowDerivative (blepEdge);
-                auto slope = signalSlope * edgeValue + lineY1 * edgeSlope;
-
+                auto slope = (lineY1 - lineY0) / lineRun;
                 slope *= -pulsarPhaseIncrement;
+
                 insertBLEP (blepMaskInt, slope, sampleIdx, phaseFrac, true);
             }
 
