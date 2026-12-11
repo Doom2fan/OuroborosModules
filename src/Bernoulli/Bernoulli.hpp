@@ -44,7 +44,7 @@ namespace OuroborosModules::Modules::Bernoulli {
     };
 
     struct BernoulliModule : ModuleBase {
-        static constexpr uint32_t GatesCount = 8;
+        static constexpr uint8_t GatesCount = 8;
 
         enum ParamId {
             ENUMS (PARAM_PROBABILITY, GatesCount),
